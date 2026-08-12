@@ -1,0 +1,96 @@
+name: Build Sdelka APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "*.zip"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Find ZIP
+        run: |
+          ZIP=$(find . -maxdepth 1 -type f -name "*.zip" | head -n 1)
+
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: ZIP file not found"
+            exit 1
+          fi
+
+          echo "Found ZIP: $ZIP"
+          echo "ZIP=$ZIP" >> "$GITHUB_ENV"
+
+      - name: Extract ZIP
+        run: |
+          rm -rf project
+          mkdir project
+          unzip -q "$ZIP" -d project
+
+          echo "===== FILES INSIDE ZIP ====="
+          find project -maxdepth 8 -type f | sort
+
+      - name: Find Android project
+        run: |
+          echo "===== GRADLE FILES ====="
+
+          find project -type f \
+            \( -name "build.gradle" \
+            -o -name "build.gradle.kts" \
+            -o -name "settings.gradle" \
+            -o -name "settings.gradle.kts" \) \
+            -print
+
+          echo "===== ANDROID MANIFESTS ====="
+
+          find project -type f \
+            -name "AndroidManifest.xml" \
+            -print
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Find Gradle wrapper
+        run: |
+          GRADLEW=$(find project -type f -name "gradlew" | head -n 1)
+
+          if [ -z "$GRADLEW" ]; then
+            echo "No gradlew found."
+            echo "We need to inspect the project structure first."
+            exit 1
+          fi
+
+          chmod +x "$GRADLEW"
+
+          echo "GRADLEW=$GRADLEW" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        run: |
+          PROJECT_DIR=$(dirname "$GRADLEW")
+
+          cd "$PROJECT_DIR"
+
+          ./gradlew assembleDebug --stacktrace
+
+      - name: Find APK
+        run: |
+          echo "===== APK FILES ====="
+          find project -type f -name "*.apk" -print
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sdelka-APK
+          path: project/**/build/outputs/apk/**/*.apk
+          if-no-files-found: error
